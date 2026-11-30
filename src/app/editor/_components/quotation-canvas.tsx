@@ -608,6 +608,7 @@ export default function QuotationCanvas({
           onKeyDown={(event) =>
             inlineEditing.handleEditorKeyDown(event, event.currentTarget.value)
           }
+          onSelectionChange={inlineEditing.handleEditorSelect}
         />
       )}
       {selectedId &&
@@ -627,6 +628,17 @@ export default function QuotationCanvas({
               tableSelection.setSelectedCells([]);
               tableSelection.setRowAnchor(null);
             }}
+            textEditing={
+              inlineEditing.editingId === selectedId &&
+              inlineEditing.editingFormat
+                ? {
+                    format: inlineEditing.editingFormat,
+                    onApply: inlineEditing.applyEditingFormat,
+                    onFocusLeave: () =>
+                      inlineEditing.commitTextEdit(inlineEditing.editorValue),
+                  }
+                : undefined
+            }
             onElementChange={onElementChange}
             onDeleteElement={(id) => {
               onDeleteElement(id);

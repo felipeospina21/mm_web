@@ -64,6 +64,31 @@ describe("buildTextCommitPatch", () => {
       text: "Hola ",
     });
   });
+
+  it("commits styled runs when only the styling changed", () => {
+    const runs = [{ text: "Ho", fontWeight: "bold" as const }, { text: "la" }];
+    expect(buildTextCommitPatch(textElement("Hola"), "Hola", runs)).toEqual({
+      text: "Hola",
+      runs,
+    });
+  });
+
+  it("returns null when the runs are unchanged", () => {
+    const runs = [{ text: "Ho", fontWeight: "bold" as const }, { text: "la" }];
+    const element = { ...textElement("Hola"), runs };
+    expect(buildTextCommitPatch(element, "Hola", runs)).toBeNull();
+  });
+
+  it("drops runs that override nothing", () => {
+    const element = {
+      ...textElement("Hola"),
+      runs: [{ text: "Hola", italic: true }],
+    };
+    expect(buildTextCommitPatch(element, "Hola", [{ text: "Hola" }])).toEqual({
+      text: "Hola",
+      runs: undefined,
+    });
+  });
 });
 
 describe("buildCellCommitPatch — plain table", () => {

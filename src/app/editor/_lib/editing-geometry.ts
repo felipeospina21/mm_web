@@ -1,4 +1,5 @@
 import type { EditingBox } from "../_components/inline-text-editor";
+import type { TextAlign } from "../_components/types";
 import { columnOffsets } from "./column-offsets";
 
 /**
@@ -34,6 +35,7 @@ export function computeEditingBox(input: {
   height: number;
   fontSize: number;
   color: string;
+  align?: TextAlign;
   colWidths?: number[];
   col?: number;
 }): EditingBox {
@@ -47,6 +49,7 @@ export function computeEditingBox(input: {
     height,
     fontSize,
     color,
+    align,
     colWidths,
     col = 0,
   } = input;
@@ -59,5 +62,6 @@ export function computeEditingBox(input: {
     height,
     fontSize,
     color,
+    ...(align ? { align } : {}),
   };
 }

@@ -1,6 +1,12 @@
-import type { TemplateElement } from "../_components/types";
+import type { TemplateElement, TextRun } from "../_components/types";
 import { isLineItems } from "./element-role";
 import { formatEditedCell, setLineItemSubtotal } from "./line-items";
+import {
+  hasRichRuns,
+  normalizeRuns,
+  resolveBase,
+  runsText,
+} from "./text-runs";
 
 /**
  * Patch builders for committing an inline (textarea) edit back to an element.
@@ -11,12 +17,27 @@ import { formatEditedCell, setLineItemSubtotal } from "./line-items";
  * push an empty undo step.
  */
 
-/** Patch for a text element's `text`, or `null` if it's unchanged. */
+/**
+ * Patch for a text element's `text` and styled `runs`, or `null` if neither
+ * changed. `runs` are the editor's working runs for `newText`; they are
+ * normalized (and dropped when nothing is overridden) before comparison.
+ */
 export function buildTextCommitPatch(
   element: TemplateElement,
   newText: string,
+  runs?: TextRun[],
 ): Partial<TemplateElement> | null {
-  return newText === element.text ? null : { text: newText };
+  const nextRuns =
+    runs && runsText(runs) === newText
+      ? normalizeRuns(runs, resolveBase(element))
+      : undefined;
+  const currentRuns = hasRichRuns(element) ? element.runs : undefined;
+  if (
+    newText === element.text &&
+    JSON.stringify(nextRuns) === JSON.stringify(currentRuns)
+  )
+    return null;
+  return { text: newText, runs: nextRuns };
 }
 
 /**

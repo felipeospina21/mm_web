@@ -6,6 +6,14 @@ import type {
 } from "../_components/types";
 import { PAGE_HEIGHT, PAGE_WIDTH } from "../_components/types";
 import { isAllowedImageSrc } from "../_components/quotation-schema";
+import { alignedLineX } from "./text-align";
+import { layoutRuns } from "./text-layout";
+import {
+  getRuns,
+  hasRichRuns,
+  resolveBase,
+  type ResolvedTextStyle,
+} from "./text-runs";
 
 const PX_TO_PT = 0.75;
 const PDF_TEXT_SCALE = 1.5;
@@ -67,8 +75,67 @@ function wrapText(pdf: jsPDF, text: string, width: number): string[] {
   });
 }
 
+function styleToPdfFont(
+  style: ResolvedTextStyle,
+): "normal" | "bold" | "italic" | "bolditalic" {
+  if (style.bold && style.italic) return "bolditalic";
+  if (style.bold) return "bold";
+  if (style.italic) return "italic";
+  return "normal";
+}
+
+/** Text element with per-fragment styles: shared layout, drawn segment by segment. */
+function drawRichTextElement(pdf: jsPDF, element: TemplateElement): void {
+  const fontSizePx = element.fontSize;
+  const lineHeightPx = fontSizePx * (element.lineHeight ?? 1.2);
+  const family = getFontFamily(element.fontFamily);
+  const fontSizePt = fontSizePx * PDF_TEXT_SCALE * PX_TO_PT;
+  const applyFont = (style: ResolvedTextStyle) => {
+    pdf.setFont(family, styleToPdfFont(style));
+    pdf.setFontSize(fontSizePt);
+  };
+
+  const lines = layoutRuns(
+    getRuns(element),
+    resolveBase(element),
+    element.width,
+    (text, style) => {
+      applyFont(style);
+      return pdf.getTextWidth(text);
+    },
+  );
+  const maxLines = Math.max(1, Math.floor(element.height / lineHeightPx));
+
+  lines.slice(0, maxLines).forEach((line, index) => {
+    const lineX = alignedLineX(
+      element.x,
+      element.width,
+      Math.min(line.width, element.width),
+      element.align,
+    );
+    const baseline = element.y + fontSizePx * 0.85 + index * lineHeightPx;
+    for (const segment of line.segments) {
+      const x = lineX + segment.x;
+      const [red, green, blue] = parseColor(segment.style.color);
+      applyFont(segment.style);
+      pdf.setTextColor(red, green, blue);
+      pdf.text(segment.text, x, baseline);
+      if (segment.style.underline) {
+        const underlineY = baseline + fontSizePx * 0.08;
+        pdf.setDrawColor(red, green, blue);
+        pdf.setLineWidth(0.5);
+        pdf.line(x, underlineY, x + segment.width, underlineY);
+      }
+    }
+  });
+}
+
 function drawTextElement(pdf: jsPDF, element: TemplateElement): void {
   if (!element.text) return;
+  if (hasRichRuns(element)) {
+    drawRichTextElement(pdf, element);
+    return;
+  }
 
   const fontSizePx = element.fontSize;
   const renderedFontSizePx = fontSizePx * PDF_TEXT_SCALE;
@@ -82,11 +149,12 @@ function drawTextElement(pdf: jsPDF, element: TemplateElement): void {
   const lines = wrapText(pdf, element.text, element.width).slice(0, maxLines);
 
   lines.forEach((line, index) => {
-    const x = element.x;
+    const lineWidth = Math.min(pdf.getTextWidth(line), element.width);
+    const x = alignedLineX(element.x, element.width, lineWidth, element.align);
     const baseline = element.y + fontSizePx * 0.85 + index * lineHeightPx;
     pdf.text(line, x, baseline);
     if (element.underline && line) {
-      const width = Math.min(pdf.getTextWidth(line), element.width);
+      const width = lineWidth;
       const underlineY = baseline + fontSizePx * 0.08;
       pdf.setDrawColor(red, green, blue);
       pdf.setLineWidth(0.5);
@@ -435,6 +503,7 @@ export const __test = {
   getFontStyle,
   getImageFormat,
   wrapText,
+  drawTextElement,
   collectImageElements,
   resolveImages,
 };

@@ -4,6 +4,8 @@ import { Group, Rect, Text, Image as KonvaImage } from "react-konva";
 import type Konva from "konva";
 import { memo, useCallback, useEffect, useState } from "react";
 import TableNode from "./table-node";
+import { RichTextNode } from "./rich-text-node";
+import { hasRichRuns } from "../_lib/text-runs";
 import type { PageData, TemplateElement } from "./types";
 import { PAGE_HEIGHT, PAGE_WIDTH } from "./types";
 import { getPageOffset } from "../_lib/quotation-canvas-geometry";
@@ -247,6 +249,17 @@ const CanvasPage = memo(function CanvasPage(
               onTransformEnd={(event) => onTransformEnd(page.id, event)}
             />
           );
+        if (hasRichRuns(element))
+          return (
+            <RichTextNode
+              key={element.id}
+              element={element}
+              {...commonProps}
+              onTransformEnd={(event: Konva.KonvaEventObject<Event>) =>
+                onTransformEnd(page.id, event)
+              }
+            />
+          );
         return (
           <Text
             key={element.id}
@@ -256,6 +269,7 @@ const CanvasPage = memo(function CanvasPage(
             text={element.text}
             fontSize={element.fontSize}
             lineHeight={element.lineHeight}
+            align={element.align ?? "left"}
             fill={element.fill}
             fontFamily={element.fontFamily ?? "Arial"}
             fontStyle={

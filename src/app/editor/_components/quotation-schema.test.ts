@@ -28,6 +28,67 @@ describe("quotationDocumentSchema — real editor output (lossless round-trip)",
 });
 
 describe("quotationDocumentSchema — template-agnostic (open editor)", () => {
+  it("round-trips text alignment and styled runs losslessly", () => {
+    const doc: PageData[] = [
+      {
+        id: "p1",
+        pageNumber: 1,
+        elements: [
+          {
+            id: "rich",
+            type: "text",
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 20,
+            text: "ab",
+            runs: [
+              { text: "a", fontWeight: "bold", fill: "#ff0000" },
+              { text: "b", italic: true, underline: true },
+            ],
+            align: "center",
+            fontSize: 12,
+            fill: "#000000",
+            isDraggable: true,
+          },
+        ],
+      },
+    ];
+    expect(quotationDocumentSchema.parse(doc)).toEqual(doc);
+  });
+
+  it("rejects an invalid alignment or run style", () => {
+    const bad = (patch: object): unknown[] => [
+      {
+        id: "p1",
+        pageNumber: 1,
+        elements: [
+          {
+            id: "t",
+            type: "text",
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            text: "a",
+            fontSize: 12,
+            fill: "#000",
+            isDraggable: true,
+            ...patch,
+          },
+        ],
+      },
+    ];
+    expect(
+      quotationDocumentSchema.safeParse(bad({ align: "justify" })).success,
+    ).toBe(false);
+    expect(
+      quotationDocumentSchema.safeParse(
+        bad({ runs: [{ text: "a", fontWeight: "heavy" }] }),
+      ).success,
+    ).toBe(false);
+  });
+
   it("accepts a free-form page with none of the standard element IDs", () => {
     const freeForm: PageData[] = [
       {

@@ -8,7 +8,10 @@ import {
   removeRow,
   removeSelectedRows,
 } from "../_lib/table-ops";
-import { TextFormatControls } from "./text-format-controls";
+import {
+  TextFormatControls,
+  type TextEditingFormat,
+} from "./text-format-controls";
 import { TableControls } from "./table-controls";
 
 interface FloatingToolbarProps {
@@ -23,6 +26,11 @@ interface FloatingToolbarProps {
   onDuplicateElement: (elementId: string) => void;
   selectedRows: number[];
   onClearSelectedRows: () => void;
+  /** Present while the selected text element is being edited inline. */
+  textEditing?: TextEditingFormat & {
+    /** Focus left both the toolbar and the editor: end the edit. */
+    onFocusLeave: () => void;
+  };
 }
 
 /**
@@ -40,6 +48,7 @@ export default function FloatingToolbar({
   onDuplicateElement,
   selectedRows,
   onClearSelectedRows,
+  textEditing,
 }: FloatingToolbarProps) {
   const page = pages.find((p) => p.elements.some((el) => el.id === selectedId));
   const element = page?.elements.find((el) => el.id === selectedId);
@@ -96,9 +105,27 @@ export default function FloatingToolbar({
   return (
     <div
       className="fixed top-28 left-2 z-40 flex max-w-[calc(100vw-16px)] -translate-x-0 items-center gap-2 overflow-x-auto rounded-md bg-white px-2.5 py-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.35)] sm:top-16 sm:left-1/2 sm:-translate-x-1/2"
+      data-format-toolbar=""
       onMouseDown={(e) => e.stopPropagation()}
+      onBlur={(e) => {
+        if (!textEditing) return;
+        const next = e.relatedTarget;
+        if (
+          next instanceof Element &&
+          (e.currentTarget.contains(next) ||
+            next.hasAttribute("data-inline-editor"))
+        )
+          return;
+        textEditing.onFocusLeave();
+      }}
     >
-      {isText && <TextFormatControls element={element} patch={patch} />}
+      {isText && (
+        <TextFormatControls
+          element={element}
+          patch={patch}
+          textEditing={textEditing}
+        />
+      )}
 
       {isImage && (
         <label className="flex items-center gap-1 text-xs text-neutral-700">

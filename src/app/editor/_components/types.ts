@@ -7,6 +7,22 @@
 
 export type ElementType = "text" | "rect" | "image" | "table";
 
+/** Horizontal alignment of a text element's content. */
+export type TextAlign = "left" | "center" | "right";
+
+/**
+ * A fragment of a text element's content with optional style overrides. An
+ * absent override inherits the element-level value (`fontWeight`, `italic`,
+ * `underline`, `fill`).
+ */
+export interface TextRun {
+  text: string;
+  fontWeight?: "normal" | "bold";
+  italic?: boolean;
+  underline?: boolean;
+  fill?: string;
+}
+
 /**
  * Semantic role of a template element, independent of its `id`. Lets the editor
  * and server reason about an element's purpose without matching id strings.
@@ -54,6 +70,12 @@ export interface TemplateElement {
   height: number;
   /** Text content (only meaningful for type === 'text') */
   text: string;
+  /**
+   * Per-fragment styling for text elements. Only honoured while the runs'
+   * concatenated text equals `text`; any code that rewrites `text` without
+   * touching `runs` therefore safely falls back to element-level styling.
+   */
+  runs?: TextRun[];
   fontSize: number;
   /** Line spacing multiplier for multiline text elements. */
   lineHeight?: number;
@@ -64,6 +86,8 @@ export interface TemplateElement {
   italic?: boolean;
   /** Underline for text elements */
   underline?: boolean;
+  /** Horizontal alignment for text elements; absent means left. */
+  align?: TextAlign;
   /** Font family for text elements */
   fontFamily?: string;
   isDraggable: boolean;

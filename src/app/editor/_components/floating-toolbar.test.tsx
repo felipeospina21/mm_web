@@ -104,4 +104,44 @@ describe("FloatingToolbar", () => {
     expect(fileInput).not.toBeNull();
     expect(fileInput).toHaveAttribute("accept", "image/*");
   });
+
+  it("sets the alignment of a text element", async () => {
+    const { onElementChange } = renderToolbar(el({ type: "text" }));
+    await userEvent.click(screen.getByTitle("Centrar"));
+    expect(onElementChange).toHaveBeenCalledWith("p1", "el-1", {
+      align: "center",
+    });
+  });
+
+  it("while editing text, style buttons act on the selection instead of patching the element", async () => {
+    const onApply = vi.fn();
+    const { onElementChange } = renderToolbar(el({ type: "text" }), {
+      textEditing: {
+        format: { bold: false, italic: true, underline: false, color: null },
+        onApply,
+        onFocusLeave: vi.fn(),
+      },
+    });
+    expect(screen.getByTitle("Cursiva")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByTitle("Negrita"));
+    expect(onApply).toHaveBeenCalledWith({ kind: "bold" });
+    expect(onElementChange).not.toHaveBeenCalled();
+  });
+
+  it("an element-wide style change clears conflicting fragment overrides", async () => {
+    const { onElementChange } = renderToolbar(
+      el({
+        text: "ab",
+        runs: [{ text: "a", fontWeight: "normal" }, { text: "b", italic: true }],
+      }),
+    );
+    await userEvent.click(screen.getByTitle("Negrita"));
+    expect(onElementChange).toHaveBeenCalledWith("p1", "el-1", {
+      fontWeight: "bold",
+      runs: [{ text: "a" }, { text: "b", italic: true }],
+    });
+  });
 });
