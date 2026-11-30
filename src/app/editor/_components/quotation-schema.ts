@@ -78,6 +78,18 @@ export const templateElementSchema = z
     width: z.number().nonnegative(),
     height: z.number().nonnegative(),
     text: z.string().max(20_000),
+    runs: z
+      .array(
+        z.object({
+          text: z.string().max(20_000),
+          fontWeight: z.enum(["normal", "bold"]).optional(),
+          italic: z.boolean().optional(),
+          underline: z.boolean().optional(),
+          fill: z.string().max(64).optional(),
+        }),
+      )
+      .max(2_000)
+      .optional(),
     fontSize: z.number().nonnegative(),
     lineHeight: z.number().positive().optional(),
     fill: z.string().max(64),
