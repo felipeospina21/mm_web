@@ -533,9 +533,11 @@ export default function EditorPage() {
                 ),
               ).length;
             const name = patch.text.replace(/^\d+\.\s*/, "").trim();
+            // The renumbered text no longer matches the editor's styled runs.
             elementPatch = {
               ...patch,
               text: name ? `${productNumber}. ${name}` : "",
+              runs: undefined,
             };
           }
           return {

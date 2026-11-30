@@ -14,6 +14,17 @@ import {
   buildTextCommitPatch,
 } from "../_lib/inline-commit";
 import { LINE_ITEM_COLS } from "../_lib/line-items";
+import {
+  applyFormat,
+  applyTextEdit,
+  getRuns,
+  resolveBase,
+  runsText,
+  selectionFormat,
+  type FormatChange,
+  type SelectionFormat,
+} from "../_lib/text-runs";
+import type { TextRun } from "../_components/types";
 
 interface InlineEditingOptions {
   pages: PageData[];
@@ -59,6 +70,14 @@ export function useInlineEditing({
   const [editingTextValue, setEditingTextValue] = useState("");
   const [editingCellValue, setEditingCellValue] = useState("");
   const editingCellValueRef = useRef("");
+  /** Working styled runs of the text element being edited (always in sync
+   * with `editingTextValue`), plus the textarea selection they apply to. */
+  const editingRunsRef = useRef<TextRun[]>([]);
+  const selectionRef = useRef({ start: 0, end: 0 });
+  /** Style shared by the current selection, for the toolbar's active states. */
+  const [editingFormat, setEditingFormat] = useState<SelectionFormat | null>(
+    null,
+  );
   /**
    * Top of the active overlay in *content space* — i.e. the viewport `top`
    * the textarea would have if the canvas were scrolled to the top. The
@@ -75,8 +94,44 @@ export function useInlineEditing({
     setEditingTextValue("");
     setEditingCellValue("");
     editingCellValueRef.current = "";
+    editingRunsRef.current = [];
+    selectionRef.current = { start: 0, end: 0 };
+    setEditingFormat(null);
     setEditingBox(null);
   }, []);
+
+  /** Recompute the toolbar's selection format; no-op when nothing changed. */
+  const syncFormat = useCallback(
+    (element: TemplateElement | undefined) => {
+      if (!element) return;
+      const { start, end } = selectionRef.current;
+      const next = selectionFormat(
+        editingRunsRef.current,
+        resolveBase(element),
+        start,
+        end,
+      );
+      setEditingFormat((current) =>
+        current?.bold === next.bold &&
+        current.italic === next.italic &&
+        current.underline === next.underline &&
+        current.color === next.color
+          ? current
+          : next,
+      );
+    },
+    [],
+  );
+
+  const findElement = useCallback(
+    (id: string | null) =>
+      id
+        ? pages
+            .flatMap((page) => page.elements)
+            .find((element) => element.id === id)
+        : undefined,
+    [pages],
+  );
 
   /**
    * While an overlay is open, keep its `top` aligned with the underlying cell
@@ -113,6 +168,12 @@ export function useInlineEditing({
       setEditingId(element.id);
       setEditingCell(null);
       setEditingTextValue(element.text);
+      editingRunsRef.current = getRuns(element);
+      selectionRef.current = {
+        start: element.text.length,
+        end: element.text.length,
+      };
+      syncFormat(element);
       setEditingBox(
         computeEditingBox({
           stageLeft: stageBox.left,
@@ -128,7 +189,7 @@ export function useInlineEditing({
         }),
       );
     },
-    [stageRef, scrollTopRef],
+    [stageRef, scrollTopRef, syncFormat],
   );
 
   const openCellEditor = useCallback(
@@ -189,9 +250,13 @@ export function useInlineEditing({
           // Null patch = no real change (e.g. Esc, or blur without typing):
           // skip the write so the draft isn't dirtied and no empty undo step
           // is pushed.
+          const runs =
+            runsText(editingRunsRef.current) === newText
+              ? editingRunsRef.current
+              : [{ text: newText }];
           const patch = editingCell
             ? buildCellCommitPatch(element, editingCell, newText)
-            : buildTextCommitPatch(element, newText);
+            : buildTextCommitPatch(element, newText, runs);
           if (patch) onElementChange(page.id, editingId, patch);
         }
       }
@@ -203,7 +268,13 @@ export function useInlineEditing({
   const handleEditorChange = useCallback(
     (raw: string) => {
       if (!editingCell) {
+        editingRunsRef.current = applyTextEdit(
+          editingRunsRef.current,
+          runsText(editingRunsRef.current),
+          raw,
+        );
         setEditingTextValue(raw);
+        syncFormat(findElement(editingId));
         return;
       }
       const lineItems =
@@ -217,7 +288,35 @@ export function useInlineEditing({
       editingCellValueRef.current = value;
       setEditingCellValue(value);
     },
-    [editingCell, editingId],
+    [editingCell, editingId, findElement, syncFormat],
+  );
+
+  /** Track the textarea selection (a ref, so caret moves don't re-render). */
+  const handleEditorSelect = useCallback(
+    (start: number, end: number) => {
+      if (editingCell) return;
+      selectionRef.current = { start, end };
+      syncFormat(findElement(editingId));
+    },
+    [editingCell, editingId, findElement, syncFormat],
+  );
+
+  /** Apply a toolbar style to the selection (whole text when collapsed). */
+  const applyEditingFormat = useCallback(
+    (change: FormatChange) => {
+      const element = findElement(editingId);
+      if (!element || editingCell) return;
+      const { start, end } = selectionRef.current;
+      editingRunsRef.current = applyFormat(
+        editingRunsRef.current,
+        resolveBase(element),
+        start,
+        end,
+        change,
+      );
+      syncFormat(element);
+    },
+    [editingCell, editingId, findElement, syncFormat],
   );
 
   const handleEditorKeyDown = useCallback(
@@ -285,22 +384,43 @@ export function useInlineEditing({
 
       if (event.key === "Escape") {
         event.preventDefault();
+        // Text: discard the edit (text and styled runs) without committing.
+        if (!editingCell) {
+          resetEditing();
+          return;
+        }
         const element = pages
           .flatMap((page) => page.elements)
           .find((item) => item.id === editingId);
-        const original = editingCell
-          ? (element?.table?.cells[editingCell.row]?.[editingCell.col] ?? "")
-          : (element?.text ?? "");
-        commitTextEdit(original);
+        commitTextEdit(
+          element?.table?.cells[editingCell.row]?.[editingCell.col] ?? "",
+        );
       }
     },
-    [commitTextEdit, editingCell, editingId, onElementChange, pages, stageRef, scrollTopRef],
+    [
+      commitTextEdit,
+      editingCell,
+      editingId,
+      onElementChange,
+      pages,
+      resetEditing,
+      stageRef,
+      scrollTopRef,
+    ],
   );
+
+  const editingElement = !editingCell ? findElement(editingId) : undefined;
 
   return {
     editingId,
-    editingBox,
+    editingBox:
+      editingBox && editingElement
+        ? { ...editingBox, align: editingElement.align }
+        : editingBox,
     editingCell,
+    editingFormat: editingCell ? null : editingFormat,
+    handleEditorSelect,
+    applyEditingFormat,
     editingTextValue,
     editingCellValue,
     inputMode:
