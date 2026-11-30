@@ -1,6 +1,12 @@
 "use client";
 
-import type { TemplateElement } from "./types";
+import type { TemplateElement, TextAlign } from "./types";
+
+const ALIGNMENTS: Array<{ value: TextAlign; label: string }> = [
+  { value: "left", label: "Izq." },
+  { value: "center", label: "Centro" },
+  { value: "right", label: "Der." },
+];
 
 const FONT_SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
 const FONT_FAMILIES = [
@@ -84,6 +90,23 @@ export function TextFormatControls({
       >
         U
       </button>
+      <div className="flex gap-0.5" role="group" aria-label="Alineación">
+        {ALIGNMENTS.map(({ value, label }) => (
+          <button
+            key={value}
+            className={`h-7 rounded border px-1.5 text-[11px] ${
+              (element.align ?? "left") === value
+                ? "border-neutral-500 bg-neutral-300"
+                : "border-neutral-300 bg-neutral-100"
+            }`}
+            title={label}
+            aria-pressed={(element.align ?? "left") === value}
+            onClick={() => patch({ align: value })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <label className="flex items-center gap-1 text-xs text-neutral-700">
         Color
         <input

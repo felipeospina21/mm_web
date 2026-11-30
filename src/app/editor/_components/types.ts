@@ -7,6 +7,9 @@
 
 export type ElementType = "text" | "rect" | "image" | "table";
 
+/** Horizontal alignment of a text element's content. */
+export type TextAlign = "left" | "center" | "right";
+
 /**
  * Semantic role of a template element, independent of its `id`. Lets the editor
  * and server reason about an element's purpose without matching id strings.
@@ -64,6 +67,8 @@ export interface TemplateElement {
   italic?: boolean;
   /** Underline for text elements */
   underline?: boolean;
+  /** Horizontal alignment for text elements; absent means left. */
+  align?: TextAlign;
   /** Font family for text elements */
   fontFamily?: string;
   isDraggable: boolean;

@@ -84,6 +84,7 @@ export const templateElementSchema = z
     fontWeight: z.enum(["normal", "bold"]).optional(),
     italic: z.boolean().optional(),
     underline: z.boolean().optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
     fontFamily: z.string().max(200).optional(),
     isDraggable: z.boolean(),
     isEditable: z.boolean().optional(),

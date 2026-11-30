@@ -1,6 +1,7 @@
 "use client";
 
 import type { KeyboardEvent, MouseEvent, WheelEvent } from "react";
+import type { TextAlign } from "./types";
 
 export interface EditingBox {
   left: number;
@@ -9,6 +10,7 @@ export interface EditingBox {
   height: number;
   fontSize: number;
   color: string;
+  align?: TextAlign;
 }
 
 interface InlineTextEditorProps {
@@ -45,6 +47,7 @@ export function InlineTextEditor({
         height: box.height,
         fontSize: box.fontSize,
         color: box.color,
+        textAlign: box.align,
       }}
       value={value}
       inputMode={inputMode}

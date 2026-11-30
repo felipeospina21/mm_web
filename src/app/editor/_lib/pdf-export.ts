@@ -6,6 +6,7 @@ import type {
 } from "../_components/types";
 import { PAGE_HEIGHT, PAGE_WIDTH } from "../_components/types";
 import { isAllowedImageSrc } from "../_components/quotation-schema";
+import { alignedLineX } from "./text-align";
 
 const PX_TO_PT = 0.75;
 const PDF_TEXT_SCALE = 1.5;
@@ -82,11 +83,12 @@ function drawTextElement(pdf: jsPDF, element: TemplateElement): void {
   const lines = wrapText(pdf, element.text, element.width).slice(0, maxLines);
 
   lines.forEach((line, index) => {
-    const x = element.x;
+    const lineWidth = Math.min(pdf.getTextWidth(line), element.width);
+    const x = alignedLineX(element.x, element.width, lineWidth, element.align);
     const baseline = element.y + fontSizePx * 0.85 + index * lineHeightPx;
     pdf.text(line, x, baseline);
     if (element.underline && line) {
-      const width = Math.min(pdf.getTextWidth(line), element.width);
+      const width = lineWidth;
       const underlineY = baseline + fontSizePx * 0.08;
       pdf.setDrawColor(red, green, blue);
       pdf.setLineWidth(0.5);

@@ -124,6 +124,7 @@ export function useInlineEditing({
           height: element.height,
           fontSize: element.fontSize,
           color: element.fill,
+          align: element.align,
         }),
       );
     },

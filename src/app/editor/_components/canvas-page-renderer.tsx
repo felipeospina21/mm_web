@@ -256,6 +256,7 @@ const CanvasPage = memo(function CanvasPage(
             text={element.text}
             fontSize={element.fontSize}
             lineHeight={element.lineHeight}
+            align={element.align ?? "left"}
             fill={element.fill}
             fontFamily={element.fontFamily ?? "Arial"}
             fontStyle={
