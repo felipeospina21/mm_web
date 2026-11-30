@@ -107,7 +107,7 @@ describe("FloatingToolbar", () => {
 
   it("sets the alignment of a text element", async () => {
     const { onElementChange } = renderToolbar(el({ type: "text" }));
-    await userEvent.click(screen.getByTitle("Centro"));
+    await userEvent.click(screen.getByTitle("Centrar"));
     expect(onElementChange).toHaveBeenCalledWith("p1", "el-1", {
       align: "center",
     });

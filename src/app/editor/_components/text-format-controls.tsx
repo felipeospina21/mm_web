@@ -1,6 +1,7 @@
 "use client";
 
 import type { MouseEvent } from "react";
+import { AlignIcon } from "./align-icon";
 import type { TemplateElement, TextAlign } from "./types";
 import {
   wholeElementStylePatch,
@@ -9,9 +10,9 @@ import {
 } from "../_lib/text-runs";
 
 const ALIGNMENTS: Array<{ value: TextAlign; label: string }> = [
-  { value: "left", label: "Izq." },
-  { value: "center", label: "Centro" },
-  { value: "right", label: "Der." },
+  { value: "left", label: "Alinear a la izquierda" },
+  { value: "center", label: "Centrar" },
+  { value: "right", label: "Alinear a la derecha" },
 ];
 
 const FONT_SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
@@ -142,17 +143,18 @@ export function TextFormatControls({
         {ALIGNMENTS.map(({ value, label }) => (
           <button
             key={value}
-            className={`h-7 rounded border px-1.5 text-[11px] ${
+            className={`h-7 w-7 rounded border ${
               (element.align ?? "left") === value
                 ? "border-neutral-500 bg-neutral-300"
                 : "border-neutral-300 bg-neutral-100"
             }`}
             title={label}
+            aria-label={label}
             aria-pressed={(element.align ?? "left") === value}
             onMouseDown={keepEditorFocus}
             onClick={() => patch({ align: value })}
           >
-            {label}
+            <AlignIcon align={value} />
           </button>
         ))}
       </div>
