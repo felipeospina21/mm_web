@@ -109,6 +109,75 @@ describe("wrapText", () => {
 
 const { collectImageElements, resolveImages } = __test;
 
+/** Fake jsPDF: 5 units per character, records every text/font/color call. */
+function fakePdf() {
+  const calls: Array<[string, ...unknown[]]> = [];
+  const pdf = {
+    setFont: (...args: unknown[]) => calls.push(["font", ...args]),
+    setFontSize: vi.fn(),
+    setTextColor: (...args: unknown[]) => calls.push(["color", ...args]),
+    setDrawColor: vi.fn(),
+    setLineWidth: vi.fn(),
+    line: (...args: unknown[]) => calls.push(["line", ...args]),
+    getTextWidth: (text: string) => text.length * 5,
+    splitTextToSize: (text: string) => [text],
+    text: (...args: unknown[]) => calls.push(["text", ...args]),
+  };
+  return { pdf: pdf as unknown as jsPDF, calls };
+}
+
+describe("drawTextElement", () => {
+  it("draws each styled fragment with its own font and color", () => {
+    const { pdf, calls } = fakePdf();
+    __test.drawTextElement(
+      pdf,
+      el({
+        text: "ab cd",
+        runs: [
+          { text: "ab " },
+          { text: "cd", fontWeight: "bold", fill: "#ff0000" },
+        ],
+      }),
+    );
+    expect(calls.filter((c) => c[0] === "text")).toEqual([
+      ["text", "ab ", 0, expect.any(Number)],
+      ["text", "cd", 15, expect.any(Number)],
+    ]);
+    expect(calls).toContainEqual(["font", "helvetica", "bold"]);
+    expect(calls).toContainEqual(["color", 255, 0, 0]);
+  });
+
+  it("aligns styled lines using the element width", () => {
+    const { pdf, calls } = fakePdf();
+    __test.drawTextElement(
+      pdf,
+      el({
+        width: 100,
+        align: "right",
+        text: "abcd",
+        runs: [{ text: "abcd", italic: true }],
+      }),
+    );
+    expect(calls.find((c) => c[0] === "text")).toEqual([
+      "text",
+      "abcd",
+      80,
+      expect.any(Number),
+    ]);
+  });
+
+  it("aligns plain text per line", () => {
+    const { pdf, calls } = fakePdf();
+    __test.drawTextElement(pdf, el({ width: 100, align: "center", text: "abcd" }));
+    expect(calls.find((c) => c[0] === "text")).toEqual([
+      "text",
+      "abcd",
+      40,
+      expect.any(Number),
+    ]);
+  });
+});
+
 type PageLike = Parameters<typeof collectImageElements>[0][number];
 
 function page(elements: TemplateElement[]): PageLike {
