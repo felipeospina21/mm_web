@@ -100,6 +100,26 @@ describe("formatSaveError — fallback", () => {
     expect(formatSaveError({ data: { zodIssues: [] } }).code).toBe("QUOT-SAVE-FAILED");
   });
 
+  it("generic message includes its code so users can share it with support", () => {
+    const r = formatSaveError({ message: "network boom" });
+    expect(r.message).toContain("Código: QUOT-SAVE-FAILED");
+  });
+
+  it("appends the tRPC error code to the generic code and message", () => {
+    const r = formatSaveError({
+      message: "boom",
+      data: { code: "UNAUTHORIZED", zodIssues: null },
+    });
+    expect(r.code).toBe("QUOT-SAVE-FAILED/UNAUTHORIZED");
+    expect(r.message).toContain("Código: QUOT-SAVE-FAILED/UNAUTHORIZED");
+  });
+
+  it("ignores a malformed tRPC code", () => {
+    expect(formatSaveError({ data: { code: "bad code!" } }).code).toBe(
+      "QUOT-SAVE-FAILED",
+    );
+  });
+
   it("always returns a non-empty message", () => {
     expect(formatSaveError({}).message.length).toBeGreaterThan(0);
   });

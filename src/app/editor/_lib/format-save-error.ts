@@ -27,6 +27,8 @@ export interface SaveErrorIssue {
 export interface SaveErrorLike {
   message?: string;
   data?: {
+    /** tRPC error code, e.g. "UNAUTHORIZED" / "INTERNAL_SERVER_ERROR". */
+    code?: string | null;
     zodIssues?: SaveErrorIssue[] | null;
   } | null;
 }
@@ -42,7 +44,7 @@ export interface FormattedSaveError {
 const GENERIC: FormattedSaveError = {
   message:
     "No se pudo guardar la cotización. Inténtalo de nuevo; si el problema " +
-    "persiste, comparte el código con soporte.",
+    "persiste, comparte el código con soporte. Código: QUOT-SAVE-FAILED",
   code: "QUOT-SAVE-FAILED",
 };
 
@@ -191,6 +193,15 @@ export function formatSaveError(error: SaveErrorLike): FormattedSaveError {
     };
   }
 
-  // 3. Unclassified failure.
+  // 3. Unclassified failure. Append the tRPC error code (e.g. UNAUTHORIZED,
+  // INTERNAL_SERVER_ERROR) when present so support can tell causes apart.
+  const trpcCode = error.data?.code;
+  if (typeof trpcCode === "string" && /^[A-Z_]+$/.test(trpcCode)) {
+    const code = `${GENERIC.code}/${trpcCode}`;
+    return {
+      message: GENERIC.message.replace(GENERIC.code, code),
+      code,
+    };
+  }
   return GENERIC;
 }

@@ -4,6 +4,8 @@ import { type NextRequest } from "next/server";
 import { env } from "@/env";
 import { appRouter } from "@/server/api/root";
 import { createTRPCContext } from "@/server/api/trpc";
+import { log } from "@/server/observability/logger";
+import { trpcErrorFields } from "@/server/observability/trpc-error";
 
 /**
  * This wraps the `createTRPCContext` helper and provides the required context for the tRPC API when
@@ -21,14 +23,20 @@ const handler = (req: NextRequest) =>
     req,
     router: appRouter,
     createContext: () => createContext(req),
-    onError:
-      env.NODE_ENV === "development"
-        ? ({ path, error }) => {
-            console.error(
-              `❌ tRPC failed on ${path ?? "<no-path>"}: ${error.message}`,
-            );
-          }
-        : undefined,
+    onError: ({ path, error, ctx }) => {
+      if (env.NODE_ENV === "development") {
+        console.error(
+          `❌ tRPC failed on ${path ?? "<no-path>"}: ${error.message}`,
+        );
+      }
+      // Always log structured (Vercel Observability); 4xx are client errors.
+      const fields = trpcErrorFields({ path, error, ctx });
+      if (error.code === "INTERNAL_SERVER_ERROR") {
+        log.error("trpc.error", fields);
+      } else {
+        log.warn("trpc.error", fields);
+      }
+    },
   });
 
 export { handler as GET, handler as POST };
