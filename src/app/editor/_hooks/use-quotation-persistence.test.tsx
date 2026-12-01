@@ -15,6 +15,7 @@ let capturedOptions: {
   onError?: (error: {
     message: string;
     data?: {
+      code?: string | null;
       zodIssues?: Array<{
         path: Array<string | number>;
         code: string;
@@ -35,6 +36,15 @@ vi.mock("@/trpc/react", () => ({
         },
       },
     },
+  },
+}));
+
+// Failure reports go to the network; stub the sender and observe it.
+const sendSaveFailureReport = vi.fn();
+vi.mock("../_lib/report-save-failure", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../_lib/report-save-failure")>()),
+  sendSaveFailureReport: (...args: unknown[]) => {
+    sendSaveFailureReport(...args);
   },
 }));
 
@@ -89,16 +99,14 @@ describe("useQuotationPersistence", () => {
 
   it("gates canSave on a selected client", () => {
     expect(setup().result.current.canSave).toBe(true);
-    expect(
-      setup({ selectedClientId: null }).result.current.canSave,
-    ).toBe(false);
+    expect(setup({ selectedClientId: null }).result.current.canSave).toBe(
+      false,
+    );
   });
 
   it("gates canSave on canSaveWhen unless already saved", () => {
     // Not meaningful to save yet, and no saved identity => cannot save.
-    expect(
-      setup({ canSaveWhen: false }).result.current.canSave,
-    ).toBe(false);
+    expect(setup({ canSaveWhen: false }).result.current.canSave).toBe(false);
   });
 
   it("handleSave sends {id, clientId, data} and snapshots the revision", () => {
@@ -141,9 +149,7 @@ describe("useQuotationPersistence", () => {
 
   it("onSuccess re-syncs canvas + history when no edits raced the save", () => {
     const { result, replacePages, resetHistory, setIsDirty } = setup();
-    const savedDoc: PageData[] = [
-      { id: "p1", pageNumber: 1, elements: [] },
-    ];
+    const savedDoc: PageData[] = [{ id: "p1", pageNumber: 1, elements: [] }];
     act(() => result.current.handleSave());
     act(() =>
       capturedOptions.onSuccess?.({
@@ -196,7 +202,49 @@ describe("useQuotationPersistence", () => {
     expect(msg).not.toContain("boom");
     expect(msg).toContain("No se pudo guardar");
     // Full technical detail still goes to the console for developers.
-    expect(consoleError).toHaveBeenCalledWith("Save failed:", { message: "boom" });
+    expect(consoleError).toHaveBeenCalledWith("Save failed:", undefined, {
+      message: "boom",
+    });
+    consoleError.mockRestore();
+  });
+
+  it("save attempt: sends a request id as tRPC context, shows it as Ref, and reports non-tRPC failures", () => {
+    const { result, onSaveError } = setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    sendSaveFailureReport.mockClear();
+
+    act(() => result.current.handleSave());
+    const requestId = (
+      capturedOptions as { trpc?: { context?: { requestId?: string } } }
+    ).trpc?.context?.requestId;
+    expect(requestId).toMatch(/^[a-z0-9]{8}$/);
+
+    act(() => capturedOptions.onError?.({ message: "Failed to fetch" }));
+    const msg = onSaveError.mock.calls[0]![0] as string;
+    expect(msg).toContain(`Ref: ${requestId}`);
+    expect(sendSaveFailureReport).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId, pages: 1, elements: 0 }),
+    );
+    consoleError.mockRestore();
+  });
+
+  it("does not report failures the server already saw (tRPC answered)", () => {
+    const { onSaveError } = setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    sendSaveFailureReport.mockClear();
+
+    act(() =>
+      capturedOptions.onError?.({
+        message: "x",
+        data: { code: "INTERNAL_SERVER_ERROR" },
+      }),
+    );
+    expect(onSaveError).toHaveBeenCalled();
+    expect(sendSaveFailureReport).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
 
@@ -211,7 +259,11 @@ describe("useQuotationPersistence", () => {
         message: "validation",
         data: {
           zodIssues: [
-            { path: ["data", 13, "elements", 7, "id"], code: "too_big", maximum: 200 },
+            {
+              path: ["data", 13, "elements", 7, "id"],
+              code: "too_big",
+              maximum: 200,
+            },
           ],
         },
       }),

@@ -9,6 +9,7 @@ import { useState } from "react";
 import SuperJSON from "superjson";
 
 import { type AppRouter } from "@/server/api/root-type";
+import { REQUEST_ID_HEADER } from "@/lib/request-id";
 import { createQueryClient } from "./query-client";
 
 let clientQueryClientSingleton: QueryClient | undefined = undefined;
@@ -48,9 +49,15 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
         httpBatchStreamLink({
           transformer: SuperJSON,
           url: getBaseUrl() + "/api/trpc",
-          headers: () => {
+          headers: ({ opList }) => {
             const headers = new Headers();
             headers.set("x-trpc-source", "nextjs-react");
+            // Per-call reference (set via `trpc.context` on the save mutation)
+            // so the server can log the same id the user sees in the toast.
+            const requestId = opList
+              .map((op) => op.context?.requestId)
+              .find((id): id is string => typeof id === "string");
+            if (requestId) headers.set(REQUEST_ID_HEADER, requestId);
             return headers;
           },
         }),

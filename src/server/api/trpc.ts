@@ -11,6 +11,7 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import { ZodError } from "zod";
 
+import { AppTRPCError } from "@/server/api/errors";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 
@@ -53,6 +54,9 @@ const t = initTRPC.context<typeof createTRPCContext>().create({
         ...shape.data,
         // Flattened form is kept for frontend typesafety / top-level field errors.
         zodError: zodError ? zodError.flatten() : null,
+        // Stable app-level support code (e.g. QUOT-DB-TIMEOUT) when the
+        // procedure threw an AppTRPCError; the editor maps it to a message.
+        appCode: error instanceof AppTRPCError ? error.appCode : null,
         // Precise, trimmed issues preserve NESTED paths (e.g.
         // ["data",13,"elements",7,"id"]) that `.flatten()` collapses into
         // `formErrors`. The client maps the first issue to a human-readable,

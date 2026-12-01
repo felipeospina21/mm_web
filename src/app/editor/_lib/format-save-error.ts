@@ -26,9 +26,16 @@ export interface SaveErrorIssue {
 /** The minimal, defensively-read shape of the error passed to `onError`. */
 export interface SaveErrorLike {
   message?: string;
+  /** Underlying error; a failed `fetch` is a `TypeError` ("Failed to fetch"). */
+  cause?: { name?: string; message?: string } | null;
+  /** tRPC client meta; `meta.response.status` is the HTTP status when known. */
+  meta?: Record<string, unknown> | null;
   data?: {
     /** tRPC error code, e.g. "UNAUTHORIZED" / "INTERNAL_SERVER_ERROR". */
     code?: string | null;
+    /** App-level support code from the server (e.g. "QUOT-DB-TIMEOUT"). */
+    appCode?: string | null;
+    httpStatus?: number | null;
     zodIssues?: SaveErrorIssue[] | null;
   } | null;
 }
@@ -38,6 +45,8 @@ export interface FormattedSaveError {
   message: string;
   /** Short, stable, quotable code shown in the message and loggable. */
   code: string;
+  /** Per-attempt reference shown in the message when provided. */
+  requestId?: string;
 }
 
 /** Generic fallback when we can't classify the failure. */
@@ -135,9 +144,7 @@ function leafField(path: Array<string | number>): string | undefined {
  *   - `[...,"table","cells"]`        -> too many ROWS (not handled bespoke;
  *                                       falls through to generic)
  */
-function resolveRule(
-  path: Array<string | number>,
-): { rule: FieldRule } | null {
+function resolveRule(path: Array<string | number>): { rule: FieldRule } | null {
   const leaf = path[path.length - 1];
 
   // Cell text: path ends "...cells", <rowIndex>, <colIndex> (two numbers).
@@ -157,15 +164,84 @@ function resolveRule(
   return null;
 }
 
-/**
- * Map a save failure to `{ message, code }`. Never throws; always returns a
- * displayable result.
- */
-export function formatSaveError(error: SaveErrorLike): FormattedSaveError {
-  // 1. Platform 413 (body too large) — checked first; it never reaches tRPC.
-  if (isBodyTooLarge(error.message)) return TOO_LARGE;
+const GENERIC_SENTENCE =
+  "No se pudo guardar la cotización. Inténtalo de nuevo; si el problema " +
+  "persiste, comparte el código con soporte.";
 
-  // 2. Zod validation issue with a precise path.
+/** Generic sentence with a specific code suffix (e.g. `/NETWORK`). */
+function generic(
+  suffix: string,
+  sentence = GENERIC_SENTENCE,
+): FormattedSaveError {
+  const code = `${GENERIC.code}/${suffix}`;
+  return { message: `${sentence} Código: ${code}`, code };
+}
+
+/** Server-provided `appCode` -> bespoke copy. Unknown codes still surface. */
+const APP_CODE_MESSAGES: Record<string, string> = {
+  "QUOT-CLIENT-NOT-FOUND":
+    "El cliente seleccionado no existe o no te pertenece. Vuelve a " +
+    "seleccionar el cliente e inténtalo de nuevo.",
+  "QUOT-NOT-FOUND":
+    "Esta cotización no existe o no te pertenece. Es posible que se haya " +
+    "eliminado o que hayas cambiado de cuenta.",
+  "QUOT-DB-TIMEOUT":
+    "La base de datos tardó demasiado en responder. Inténtalo de nuevo en " +
+    "unos minutos.",
+  "QUOT-DB-CONNECTION":
+    "No se pudo conectar con la base de datos. Inténtalo de nuevo en unos " +
+    "minutos.",
+  "QUOT-DB-DATA":
+    "La cotización contiene datos que la base de datos no acepta (por " +
+    "ejemplo, caracteres no válidos). Revisa los textos e inténtalo de nuevo.",
+};
+
+const NETWORK_PATTERN =
+  /failed to fetch|load failed|networkerror|network request failed|fetch failed|network connection was lost/i;
+
+const PARSE_PATTERN =
+  /unexpected token|unexpected end of json|is not valid json|unexpected non-whitespace/i;
+
+/** HTTP status from tRPC client meta (non-tRPC responses) or error data. */
+export function httpStatusOf(error: SaveErrorLike): number | undefined {
+  const response = error.meta?.response as { status?: unknown } | undefined;
+  const status = response?.status ?? error.data?.httpStatus;
+  return typeof status === "number" ? status : undefined;
+}
+
+/**
+ * True when the failure carries a tRPC error code, i.e. the request reached
+ * our server and was answered by tRPC (so the server has already logged it).
+ */
+export function reachedTrpc(error: SaveErrorLike): boolean {
+  return typeof error.data?.code === "string" && error.data.code.length > 0;
+}
+
+function classify(error: SaveErrorLike): FormattedSaveError {
+  const status = httpStatusOf(error);
+  const viaTrpc = reachedTrpc(error);
+
+  // 1. Platform 413 (body too large) — never reaches tRPC. A known non-413
+  // status wins over the message signature (a 408 "Request Timeout" body also
+  // starts with "R").
+  if (
+    !viaTrpc &&
+    (status === 413 || (status === undefined && isBodyTooLarge(error.message)))
+  ) {
+    return TOO_LARGE;
+  }
+
+  // 2. Server-provided app code (specific ownership / DB failures).
+  const appCode = error.data?.appCode;
+  if (typeof appCode === "string" && /^QUOT-[A-Z-]+$/.test(appCode)) {
+    const sentence = APP_CODE_MESSAGES[appCode] ?? GENERIC_SENTENCE;
+    return {
+      message: `${PREFIX}${sentence} Código: ${appCode}`,
+      code: appCode,
+    };
+  }
+
+  // 3. Zod validation issue with a precise path.
   const issues = error.data?.zodIssues;
   const first = Array.isArray(issues) && issues.length > 0 ? issues[0] : null;
   if (first) {
@@ -193,15 +269,65 @@ export function formatSaveError(error: SaveErrorLike): FormattedSaveError {
     };
   }
 
-  // 3. Unclassified failure. Append the tRPC error code (e.g. UNAUTHORIZED,
-  // INTERNAL_SERVER_ERROR) when present so support can tell causes apart.
+  // 4. tRPC-classified failure: append the tRPC code (UNAUTHORIZED,
+  // INTERNAL_SERVER_ERROR, …) so support can tell causes apart.
   const trpcCode = error.data?.code;
   if (typeof trpcCode === "string" && /^[A-Z_]+$/.test(trpcCode)) {
-    const code = `${GENERIC.code}/${trpcCode}`;
-    return {
-      message: GENERIC.message.replace(GENERIC.code, code),
-      code,
-    };
+    return generic(trpcCode);
   }
+
+  // From here on the request never got a tRPC answer.
+
+  // 5. Network failure: `fetch` rejects with a TypeError ("Failed to fetch").
+  const causeText = `${error.cause?.message ?? ""} ${error.message ?? ""}`;
+  if (error.cause?.name === "TypeError" || NETWORK_PATTERN.test(causeText)) {
+    return generic(
+      "NETWORK",
+      "No se pudo conectar con el servidor. Revisa tu conexión a internet e " +
+        "inténtalo de nuevo; si el problema persiste, comparte el código con " +
+        "soporte.",
+    );
+  }
+
+  // 6. Non-tRPC HTTP response (platform / proxy / timeout).
+  if (status !== undefined && status >= 400) {
+    if (status === 408 || status === 504) {
+      return generic(
+        `HTTP-${status}`,
+        "El servidor tardó demasiado en responder. Inténtalo de nuevo; si el " +
+          "problema persiste, comparte el código con soporte.",
+      );
+    }
+    if (status === 502 || status === 503) {
+      return generic(
+        `HTTP-${status}`,
+        "El servicio no está disponible temporalmente. Inténtalo de nuevo en " +
+          "unos minutos; si el problema persiste, comparte el código con soporte.",
+      );
+    }
+    return generic(`HTTP-${status}`);
+  }
+
+  // 7. Unparseable response with no status (HTML error page, truncated body).
+  if (PARSE_PATTERN.test(error.message ?? "")) return generic("BAD-RESPONSE");
+
   return GENERIC;
+}
+
+/**
+ * Map a save failure to `{ message, code }`. Never throws; always returns a
+ * displayable result. When `requestId` is given it is appended as `Ref:` so a
+ * support report can be matched to the server log line.
+ */
+export function formatSaveError(
+  error: SaveErrorLike,
+  requestId?: string,
+): FormattedSaveError {
+  const result = classify(error);
+  if (!requestId) return result;
+  return {
+    ...result,
+    message: `${result.message} Ref: ${requestId}`,
+    requestId,
+  };
 }

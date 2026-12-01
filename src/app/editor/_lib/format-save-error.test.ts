@@ -8,12 +8,17 @@ function zodError(
   maximum?: number,
   code = "too_big",
 ): SaveErrorLike {
-  return { message: "validation", data: { zodIssues: [{ path, code, maximum }] } };
+  return {
+    message: "validation",
+    data: { zodIssues: [{ path, code, maximum }] },
+  };
 }
 
 describe("formatSaveError — body too large (413)", () => {
   it("maps the classic 'Unexpected token R' parse error", () => {
-    const result = formatSaveError({ message: "Unexpected token 'R', \"Request En\"... is not valid JSON" });
+    const result = formatSaveError({
+      message: "Unexpected token 'R', \"Request En\"... is not valid JSON",
+    });
     expect(result.code).toBe("QUOT-TOO-LARGE-VERCEL");
     expect(result.message).toContain("demasiado grande");
     // Vercel rides in the CODE, not the user-facing sentence body.
@@ -32,7 +37,15 @@ describe("formatSaveError — body too large (413)", () => {
   it("413 takes precedence even if a zodIssue is somehow present", () => {
     const err: SaveErrorLike = {
       message: "payload too large",
-      data: { zodIssues: [{ path: ["data", 0, "elements", 0, "id"], code: "too_big", maximum: 200 }] },
+      data: {
+        zodIssues: [
+          {
+            path: ["data", 0, "elements", 0, "id"],
+            code: "too_big",
+            maximum: 200,
+          },
+        ],
+      },
     };
     expect(formatSaveError(err).code).toBe("QUOT-TOO-LARGE-VERCEL");
   });
@@ -48,7 +61,9 @@ describe("formatSaveError — per-field validation", () => {
   });
 
   it("element text too long -> QUOT-TEXT-TOO-LONG", () => {
-    const r = formatSaveError(zodError(["data", 2, "elements", 1, "text"], 20000));
+    const r = formatSaveError(
+      zodError(["data", 2, "elements", 1, "text"], 20000),
+    );
     expect(r.code).toBe("QUOT-TEXT-TOO-LONG");
     expect(r.message).toContain("20000");
   });
@@ -71,7 +86,9 @@ describe("formatSaveError — per-field validation", () => {
 
   it("row-count error on cells (ends AT 'cells') is NOT mistaken for cell text", () => {
     // [...,"cells"] with no trailing indices is a row-count cap, not cell text.
-    const r = formatSaveError(zodError(["data", 0, "elements", 3, "table", "cells"], 1000));
+    const r = formatSaveError(
+      zodError(["data", 0, "elements", 3, "table", "cells"], 1000),
+    );
     expect(r.code).not.toBe("QUOT-CELL-TOO-LONG");
     expect(r.code).toBe("QUOT-SAVE-FAILED");
   });
@@ -83,7 +100,9 @@ describe("formatSaveError — per-field validation", () => {
   });
 
   it("known validation shape but unmapped field -> generic code + field name", () => {
-    const r = formatSaveError(zodError(["data", 0, "elements", 0, "fontFamily"], 200));
+    const r = formatSaveError(
+      zodError(["data", 0, "elements", 0, "fontFamily"], 200),
+    );
     expect(r.code).toBe("QUOT-SAVE-FAILED");
     expect(r.message).toContain("campo: fontFamily");
   });
@@ -91,13 +110,17 @@ describe("formatSaveError — per-field validation", () => {
 
 describe("formatSaveError — fallback", () => {
   it("no issues and no 413 signature -> generic", () => {
-    expect(formatSaveError({ message: "network boom" }).code).toBe("QUOT-SAVE-FAILED");
+    expect(formatSaveError({ message: "network boom" }).code).toBe(
+      "QUOT-SAVE-FAILED",
+    );
   });
 
   it("empty/absent data -> generic, never throws", () => {
     expect(formatSaveError({}).code).toBe("QUOT-SAVE-FAILED");
     expect(formatSaveError({ data: null }).code).toBe("QUOT-SAVE-FAILED");
-    expect(formatSaveError({ data: { zodIssues: [] } }).code).toBe("QUOT-SAVE-FAILED");
+    expect(formatSaveError({ data: { zodIssues: [] } }).code).toBe(
+      "QUOT-SAVE-FAILED",
+    );
   });
 
   it("generic message includes its code so users can share it with support", () => {
@@ -122,5 +145,87 @@ describe("formatSaveError — fallback", () => {
 
   it("always returns a non-empty message", () => {
     expect(formatSaveError({}).message.length).toBeGreaterThan(0);
+  });
+});
+
+describe("formatSaveError — request ref", () => {
+  it("appends Ref to any result when a request id is given", () => {
+    const r = formatSaveError({ message: "boom" }, "a1b2c3d4");
+    expect(r.message).toMatch(
+      /Código: QUOT-SAVE-FAILED\. ?.*Ref: a1b2c3d4$|Ref: a1b2c3d4$/,
+    );
+    expect(r.requestId).toBe("a1b2c3d4");
+  });
+  it("omits Ref when no id", () => {
+    expect(formatSaveError({ message: "boom" }).message).not.toContain("Ref:");
+  });
+});
+
+describe("formatSaveError — non-tRPC failures", () => {
+  it("fetch TypeError -> NETWORK", () => {
+    const r = formatSaveError({
+      message: "Failed to fetch",
+      cause: { name: "TypeError", message: "Failed to fetch" },
+    });
+    expect(r.code).toBe("QUOT-SAVE-FAILED/NETWORK");
+    expect(r.message).toContain("Código: QUOT-SAVE-FAILED/NETWORK");
+  });
+
+  it.each([
+    [504, "QUOT-SAVE-FAILED/HTTP-504"],
+    [408, "QUOT-SAVE-FAILED/HTTP-408"],
+    [502, "QUOT-SAVE-FAILED/HTTP-502"],
+    [503, "QUOT-SAVE-FAILED/HTTP-503"],
+    [500, "QUOT-SAVE-FAILED/HTTP-500"],
+  ])("HTTP %i without tRPC data -> %s", (status, code) => {
+    const r = formatSaveError({
+      message: "Unexpected token 'R', \"Request Ti\"... is not valid JSON",
+      meta: { response: { status } },
+    });
+    expect(r.code).toBe(code);
+  });
+
+  it("status 413 -> too large", () => {
+    expect(
+      formatSaveError({ message: "x", meta: { response: { status: 413 } } })
+        .code,
+    ).toBe("QUOT-TOO-LARGE-VERCEL");
+  });
+
+  it("unparseable response with no status -> BAD-RESPONSE", () => {
+    expect(formatSaveError({ message: "Unexpected token '<'" }).code).toBe(
+      "QUOT-SAVE-FAILED/BAD-RESPONSE",
+    );
+  });
+});
+
+describe("formatSaveError — app codes", () => {
+  it.each([
+    "QUOT-CLIENT-NOT-FOUND",
+    "QUOT-NOT-FOUND",
+    "QUOT-DB-TIMEOUT",
+    "QUOT-DB-CONNECTION",
+    "QUOT-DB-DATA",
+  ])("%s maps to its own code and message", (appCode) => {
+    const r = formatSaveError({
+      message: "x",
+      data: { code: "INTERNAL_SERVER_ERROR", appCode },
+    });
+    expect(r.code).toBe(appCode);
+    expect(r.message).toContain(`Código: ${appCode}`);
+  });
+
+  it("unknown but well-formed app code still surfaces", () => {
+    const r = formatSaveError({
+      data: { code: "INTERNAL_SERVER_ERROR", appCode: "QUOT-NEW-THING" },
+    });
+    expect(r.code).toBe("QUOT-NEW-THING");
+  });
+
+  it("malformed app code is ignored", () => {
+    const r = formatSaveError({
+      data: { code: "INTERNAL_SERVER_ERROR", appCode: "evil<script>" },
+    });
+    expect(r.code).toBe("QUOT-SAVE-FAILED/INTERNAL_SERVER_ERROR");
   });
 });
